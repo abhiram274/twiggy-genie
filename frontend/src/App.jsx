@@ -359,10 +359,21 @@ export default function App() {
     localStorage.setItem("twiggy_token", data.token);
     localStorage.removeItem("twiggy_is_guest");
     setIsGuest(false);
+    setUser(data.user || null);
+    if (data.user) {
+      setProfileForm({
+        name: data.user.name,
+        email: data.user.email,
+        city: data.user.city,
+        diet: data.user.diet,
+        allergens: (data.user.allergens || []).join(", "),
+        budget: data.user.budget,
+        address: data.user.address,
+      });
+    }
     setToken(data.token);
     setAuthModalOpen(false);
     showToast(msg, "success");
-    await refreshUserAndCart(data.token);
   }
 
   async function addDishToCart(dishId, quantity = 1) {

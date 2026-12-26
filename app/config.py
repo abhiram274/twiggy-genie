@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7
 
     DATABASE_URL: str = f"sqlite+aiosqlite:///{_DEFAULT_DB}"
+    POSTGRES_URL: str = ""
     ORDER_STAGE_SECONDS: int = 6
     CONFIRMATION_TTL_SECONDS: int = 300
     HIGH_VALUE_THRESHOLD_INR: int = 2000
@@ -34,4 +35,7 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-settings.DATABASE_URL = _normalize_db_url(settings.DATABASE_URL)
+if settings.POSTGRES_URL and settings.DATABASE_URL.startswith("sqlite"):
+    settings.DATABASE_URL = _normalize_db_url(settings.POSTGRES_URL)
+else:
+    settings.DATABASE_URL = _normalize_db_url(settings.DATABASE_URL)
