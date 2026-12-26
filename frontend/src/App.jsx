@@ -68,6 +68,7 @@ function DietBadges({ vegType, jain }) {
 
 export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem("twiggy_token") || "");
+  const [isGuest, setIsGuest] = useState(() => localStorage.getItem("twiggy_is_guest") === "1");
   const [user, setUser] = useState(null);
   const [cart, setCart] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -169,10 +170,22 @@ export default function App() {
 
   const refreshUserAndCart = useCallback(async (tok = token) => {
     if (!tok) {
-      setUser(null);
-      setCart(null);
-      setActiveOrder(null);
-      return;
+      try {
+        const guest = await apiFetch("/api/eval/token", "", {
+          method: "POST",
+          body: JSON.stringify({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500, name: "Guest" }),
+        });
+        localStorage.setItem("twiggy_token", guest.token);
+        localStorage.setItem("twiggy_is_guest", "1");
+        setIsGuest(true);
+        setToken(guest.token);
+        return;
+      } catch {
+        setUser(null);
+        setCart(null);
+        setActiveOrder(null);
+        return;
+      }
     }
     try {
       const [me, cartRes] = await Promise.all([apiFetch("/api/auth/me", tok), apiFetch("/api/cart", tok)]);
@@ -189,8 +202,10 @@ export default function App() {
       });
       await syncOrders(tok);
     } catch {
-      setToken("");
       localStorage.removeItem("twiggy_token");
+      localStorage.removeItem("twiggy_is_guest");
+      setToken("");
+      setIsGuest(false);
       setUser(null);
     }
   }, [token, syncOrders]);
@@ -314,7 +329,11 @@ export default function App() {
   }, [groupOrderId, token]);
 
   async function openOrCreateGroupOrder() {
-    if (!requireAuth()) return;
+    if (isGuest || !user) {
+      setAuthModalOpen(true);
+      showToast("Sign in to create and share a Group Order link.", "info");
+      return;
+    }
     if (groupOrderId && groupData) {
       setGroupData({ ...groupData });
       return;
@@ -338,6 +357,8 @@ export default function App() {
 
   async function handleAuthSuccess(data, msg) {
     localStorage.setItem("twiggy_token", data.token);
+    localStorage.removeItem("twiggy_is_guest");
+    setIsGuest(false);
     setToken(data.token);
     setAuthModalOpen(false);
     showToast(msg, "success");
@@ -532,9 +553,9 @@ export default function App() {
             </button>
             <button
               className="btn btn-primary"
-              onClick={() => (user ? setView("profile") : setAuthModalOpen(true))}
+              onClick={() => (user && !isGuest ? setView("profile") : setAuthModalOpen(true))}
             >
-              {user ? `${user.name.split(" ")[0]} (${user.diet})` : "Sign In"}
+              {user && !isGuest ? `${user.name.split(" ")[0]} (${user.diet})` : "Sign In"}
             </button>
           </div>
 
@@ -1086,14 +1107,17 @@ export default function App() {
         {view === "profile" && (
           <section className="view">
             <div className="page-head">
-              <div><h1>My Profile &amp; Safety Preferences</h1><p className="muted">Your diet, allergens, and budget are enforced in backend code across both Web and MCP.</p></div>
+              <div>
+                <h1>{isGuest ? "Guest Preferences" : "My Profile & Safety Preferences"}</h1>
+                <p className="muted">Your diet, allergens, and budget are enforced in backend code across both Web and MCP.</p>
+              </div>
             </div>
             <div className="profile-grid">
               <form
                 className="card form-stack"
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!requireAuth()) return;
+                  if (!token) return;
                   try {
                     const data = await apiFetch("/api/auth/profile", token, {
                       method: "PUT",
@@ -1107,15 +1131,19 @@ export default function App() {
                       }),
                     });
                     setUser(data.user);
-                    showToast("Profile & guardrails updated.", "success");
+                    showToast("Preferences updated.", "success");
                   } catch (err) {
                     showToast(err.message, "error");
                   }
                 }}
               >
-                <h2>Account &amp; Guardrails</h2>
-                <label>Full Name <input type="text" value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} required /></label>
-                <label>Email <input type="email" value={profileForm.email} disabled /></label>
+                <h2>{isGuest ? "Customize Guest Guardrails" : "Account & Guardrails"}</h2>
+                {!isGuest && (
+                  <>
+                    <label>Full Name <input type="text" value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} required /></label>
+                    <label>Email <input type="email" value={profileForm.email} disabled /></label>
+                  </>
+                )}
                 <div className="form-row">
                   <label>City
                     <select value={profileForm.city} onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })}>
@@ -1137,12 +1165,12 @@ export default function App() {
                 <button type="submit" className="btn btn-primary">Save Preferences</button>
               </form>
               <div className="card">
-                <h2>Saved Preferences &amp; Usual Order</h2>
+                <h2>{isGuest ? "Sign In for Saved Account & Group Orders" : "Saved Preferences & Usual Order"}</h2>
                 <div className="safety-box">
                   <strong>Active Safety Rules</strong>
-                  <div>Diet: <strong>{user?.diet}</strong></div>
+                  <div>Diet: <strong>{user?.diet || "veg"}</strong></div>
                   <div>Blocked Allergens: <strong>{(user?.allergens || []).join(", ") || "None"}</strong></div>
-                  <div>Max Budget: <strong>₹{user?.budget}</strong></div>
+                  <div>Max Budget: <strong>₹{user?.budget || 500}</strong></div>
                 </div>
                 <div className="usual-box">
                   {orders[0] ? (
@@ -1151,19 +1179,27 @@ export default function App() {
                     <span className="muted">No past orders yet.</span>
                   )}
                 </div>
-                <button
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    localStorage.removeItem("twiggy_token");
-                    setToken("");
-                    setUser(null);
-                    setCart(null);
-                    setActiveOrder(null);
-                    setView("discover");
-                  }}
-                >
-                  Sign Out
-                </button>
+                {isGuest ? (
+                  <button className="btn btn-primary" onClick={() => setAuthModalOpen(true)}>
+                    Sign In / Create Account
+                  </button>
+                ) : (
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      localStorage.removeItem("twiggy_token");
+                      localStorage.removeItem("twiggy_is_guest");
+                      setToken("");
+                      setIsGuest(false);
+                      setUser(null);
+                      setCart(null);
+                      setActiveOrder(null);
+                      setView("discover");
+                    }}
+                  >
+                    Sign Out
+                  </button>
+                )}
               </div>
             </div>
           </section>
