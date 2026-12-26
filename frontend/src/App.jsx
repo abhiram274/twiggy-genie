@@ -125,6 +125,7 @@ export default function App() {
     },
   ]);
   const chatEndRef = useRef(null);
+  const justAuthedRef = useRef(false);
 
   // Orders & Automatic Live Widget state
   const [orders, setOrders] = useState([]);
@@ -186,6 +187,15 @@ export default function App() {
         setActiveOrder(null);
         return;
       }
+    }
+    if (justAuthedRef.current) {
+      justAuthedRef.current = false;
+      try {
+        const cartRes = await apiFetch("/api/cart", tok);
+        setCart(cartRes);
+        await syncOrders(tok);
+      } catch {}
+      return;
     }
     try {
       const [me, cartRes] = await Promise.all([apiFetch("/api/auth/me", tok), apiFetch("/api/cart", tok)]);
@@ -356,6 +366,7 @@ export default function App() {
   }
 
   async function handleAuthSuccess(data, msg) {
+    justAuthedRef.current = true;
     localStorage.setItem("twiggy_token", data.token);
     localStorage.removeItem("twiggy_is_guest");
     setIsGuest(false);
