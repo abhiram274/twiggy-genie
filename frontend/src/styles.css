@@ -477,6 +477,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 /* Modal & Toast */
 .modal { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
 .modal-card { width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto; background: var(--white); }
+.modal-card-wide { max-width: 880px; }
+.group-share-bar { display: flex; gap: 8px; margin: 12px 0; }
+.group-share-bar input { flex: 1; font-size: 12px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--glacier-200); background: var(--glacier-50); }
+.group-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; margin-top: 8px; }
+.group-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.group-col label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.group-col input[type="text"], .group-search-input { padding: 9px 11px; border-radius: 10px; border: 1px solid var(--glacier-200); background: var(--white); font-size: 13px; }
+.group-dish-list { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+.group-dish-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--glacier-200); background: var(--glacier-50); font-size: 13px; }
+.group-cart-items { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.group-split-box { background: var(--glacier-100); border: 1px solid var(--glacier-200); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+.group-split-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 768px) {
+  .group-grid { grid-template-columns: 1fr; }
+}
 .auth-tabs { display: flex; gap: 8px; margin: 12px 0; }
 
 .toast-container { position: fixed; bottom: 20px; left: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 80; }

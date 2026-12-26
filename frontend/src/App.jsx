@@ -107,6 +107,9 @@ export default function App() {
   const [groupFriendName, setGroupFriendName] = useState("Friend");
   const [groupDishId, setGroupDishId] = useState("D0001");
   const [groupDishes, setGroupDishes] = useState([]);
+  const [groupSearch, setGroupSearch] = useState("");
+  const [groupQty, setGroupQty] = useState(1);
+  const [pendingCartSwitch, setPendingCartSwitch] = useState(null);
   const [sessions, setSessions] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem("twiggy_sessions") || '[{"id":"default","title":"Current Order Chat"}]');
@@ -317,26 +320,37 @@ export default function App() {
   }, [user?.city]);
 
   // Load shared group order if ?group=grp_... is in URL
+  const refreshGroupOrder = useCallback(async (gid = groupOrderId) => {
+    if (!gid) return;
+    try {
+      const r = await fetch(`/api/group-orders/${encodeURIComponent(gid)}`);
+      if (r.ok) {
+        const d = await r.json();
+        setGroupData(d);
+      }
+    } catch {}
+  }, [groupOrderId]);
+
   useEffect(() => {
     if (!groupOrderId) return;
-    fetch(`/api/group-orders/${encodeURIComponent(groupOrderId)}`)
+    refreshGroupOrder(groupOrderId);
+  }, [groupOrderId, refreshGroupOrder]);
+
+  useEffect(() => {
+    if (!groupData?.group_id) return;
+    const params = new URLSearchParams();
+    if (groupSearch.trim()) params.set("query", groupSearch.trim());
+    if (groupData.restaurant_id) params.set("restaurant_id", groupData.restaurant_id);
+    fetch(`/api/group-orders/${encodeURIComponent(groupData.group_id)}/dishes?${params.toString()}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d) {
-          setGroupData(d);
-          if (token) {
-            apiFetch(`/api/dishes/search?city=${encodeURIComponent(d.city)}`, token)
-              .then((res) => {
-                const list = res.dishes || [];
-                setGroupDishes(list);
-                if (list[0]) setGroupDishId(list[0].id);
-              })
-              .catch(() => {});
-          }
+      .then((res) => {
+        if (res?.dishes) {
+          setGroupDishes(res.dishes);
+          if (res.dishes[0]) setGroupDishId(res.dishes[0].id);
         }
       })
       .catch(() => {});
-  }, [groupOrderId, token]);
+  }, [groupData?.group_id, groupData?.restaurant_id, groupSearch]);
 
   async function openOrCreateGroupOrder() {
     if (isGuest || !user) {
@@ -345,13 +359,15 @@ export default function App() {
       return;
     }
     if (groupOrderId && groupData) {
-      setGroupData({ ...groupData });
+      refreshGroupOrder(groupOrderId);
       return;
     }
     try {
       const grp = await apiFetch("/api/group-orders", token, { method: "POST" });
       setGroupOrderId(grp.group_id);
       setGroupData(grp);
+      setGroupSearch("");
+      setGroupQty(1);
       showToast("Group order created! Share the link with friends.", "success");
     } catch (err) {
       showToast(err.message, "error");
@@ -399,6 +415,43 @@ export default function App() {
       setCart(updated);
       setPreview(null);
       showToast("Cart updated.", "success");
+    } catch (err) {
+      if ((err.message || "").toLowerCase().includes("another restaurant")) {
+        setPendingCartSwitch({ dishId, quantity, isGroupImport: false, groupItems: [] });
+        return;
+      }
+      showToast(err.message, "error");
+    }
+  }
+
+  async function confirmSwitchCartAndAdd() {
+    if (!pendingCartSwitch || !token) return;
+    const req = pendingCartSwitch;
+    setPendingCartSwitch(null);
+    try {
+      await apiFetch("/api/cart", token, { method: "DELETE" });
+      if (req.isGroupImport) {
+        let latest = null;
+        for (const it of req.groupItems) {
+          latest = await apiFetch("/api/cart/add", token, {
+            method: "POST",
+            body: JSON.stringify({ dish_id: it.dish_id, quantity: it.quantity }),
+          });
+        }
+        if (latest) setCart(latest);
+        setPreview(null);
+        setGroupData(null);
+        setView("cart");
+        showToast("Cart replaced with group order items!", "success");
+      } else {
+        const updated = await apiFetch("/api/cart/add", token, {
+          method: "POST",
+          body: JSON.stringify({ dish_id: req.dishId, quantity: req.quantity }),
+        });
+        setCart(updated);
+        setPreview(null);
+        showToast("Previous cart cleared and new item added.", "success");
+      }
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -1310,97 +1363,256 @@ export default function App() {
       )}
 
       {/* SHARED GROUP ORDER MODAL */}
-      {groupData && (
+      {groupData && (() => {
+        const groupTotal = groupData.total ?? (groupData.items || []).reduce((acc, it) => acc + it.price * it.quantity, 0);
+        const splitByPerson = (groupData.items || []).reduce((acc, it) => {
+          const who = it.added_by || "Friend";
+          acc[who] = (acc[who] || 0) + it.price * it.quantity;
+          return acc;
+        }, {});
+        const shareUrl = `${window.location.origin}/?group=${groupData.group_id}`;
+
+        async function addGroupDish(dishId) {
+          try {
+            const res = await fetch(`/api/group-orders/${encodeURIComponent(groupData.group_id)}/add`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                dish_id: dishId,
+                quantity: groupQty,
+                added_by: groupFriendName.trim() || "Friend",
+              }),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || "Failed to add item");
+            setGroupData(d);
+            showToast(`Added to group cart as ${groupFriendName.trim() || "Friend"}!`, "success");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        }
+
+        async function removeGroupItem(idx) {
+          try {
+            const res = await fetch(`/api/group-orders/${encodeURIComponent(groupData.group_id)}/items/${idx}`, { method: "DELETE" });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || "Failed to remove item");
+            setGroupData(d);
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        }
+
+        async function clearGroupCart() {
+          try {
+            const res = await fetch(`/api/group-orders/${encodeURIComponent(groupData.group_id)}/clear`, { method: "DELETE" });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || "Failed to clear group cart");
+            setGroupData(d);
+            showToast("Group cart cleared. You can pick any restaurant now.", "info");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        }
+
+        async function importGroupToCart() {
+          if (!requireAuth()) return;
+          if (!groupData.items?.length) return;
+          if (cart?.items?.length && groupData.restaurant_id && cart.restaurant_id !== groupData.restaurant_id) {
+            setPendingCartSwitch({
+              isGroupImport: true,
+              groupItems: groupData.items,
+              restaurantName: groupData.restaurant_name,
+            });
+            return;
+          }
+          try {
+            let latest = null;
+            for (const it of groupData.items) {
+              latest = await apiFetch("/api/cart/add", token, {
+                method: "POST",
+                body: JSON.stringify({ dish_id: it.dish_id, quantity: it.quantity }),
+              });
+            }
+            if (latest) setCart(latest);
+            setPreview(null);
+            setGroupData(null);
+            setView("cart");
+            showToast("Group items imported into your cart!", "success");
+          } catch (err) {
+            if ((err.message || "").toLowerCase().includes("another restaurant")) {
+              setPendingCartSwitch({
+                isGroupImport: true,
+                groupItems: groupData.items,
+                restaurantName: groupData.restaurant_name,
+              });
+              return;
+            }
+            showToast(err.message, "error");
+          }
+        }
+
+        return (
+          <div className="modal" role="dialog" aria-modal="true">
+            <div className="modal-card modal-card-wide card">
+              <div className="panel-head">
+                <div>
+                  <h2>Group Link Cart <span className="pill-badge">{groupData.group_id}</span></h2>
+                  <p className="muted small">
+                    City: <strong>{groupData.city}</strong>
+                    {groupData.restaurant_name ? ` · Ordering from ${groupData.restaurant_name}` : " · Pick any restaurant to start"}
+                  </p>
+                </div>
+                <div className="panel-actions">
+                  <button type="button" className="btn btn-soft btn-xs" onClick={() => refreshGroupOrder(groupData.group_id)}>↻ Refresh</button>
+                  <button type="button" className="btn btn-ghost btn-xs" onClick={() => { setGroupData(null); setGroupOrderId(""); }}>✕</button>
+                </div>
+              </div>
+
+              <div className="group-share-bar">
+                <input type="text" readOnly value={shareUrl} />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-xs"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(shareUrl);
+                    showToast("Group link copied! Send it to friends.", "success");
+                  }}
+                >
+                  Copy Link
+                </button>
+              </div>
+
+              <div className="group-grid">
+                {/* LEFT: Browse & Add Dishes */}
+                <div className="group-col">
+                  <div className="form-row">
+                    <label className="small">
+                      Your Name
+                      <input
+                        type="text"
+                        value={groupFriendName}
+                        onChange={(e) => setGroupFriendName(e.target.value)}
+                        placeholder="e.g. Priya"
+                      />
+                    </label>
+                    <label className="small">
+                      Qty
+                      <div className="qty-ctrl" style={{ marginTop: 4 }}>
+                        <button type="button" onClick={() => setGroupQty((q) => Math.max(1, q - 1))}>−</button>
+                        <strong>{groupQty}</strong>
+                        <button type="button" onClick={() => setGroupQty((q) => Math.min(10, q + 1))}>+</button>
+                      </div>
+                    </label>
+                  </div>
+
+                  <input
+                    type="search"
+                    className="group-search-input"
+                    value={groupSearch}
+                    onChange={(e) => setGroupSearch(e.target.value)}
+                    placeholder={groupData.restaurant_name ? `Search menu in ${groupData.restaurant_name}...` : "Search dishes or restaurants..."}
+                  />
+
+                  <div className="group-dish-list">
+                    {!groupDishes.length ? (
+                      <div className="empty-state">No matching open dishes found.</div>
+                    ) : (
+                      groupDishes.map((d) => (
+                        <div key={d.id} className="group-dish-row">
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <strong>{d.name}</strong>
+                              <DietBadges vegType={d.veg_type} jain={d.jain_friendly} />
+                            </div>
+                            <div className="muted small">{d.restaurant_name} · {d.cuisine} · {d.spice_level}</div>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                            <strong>₹{d.price}</strong>
+                            <button type="button" className="btn btn-primary btn-xs" onClick={() => addGroupDish(d.id)}>
+                              + Add
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* RIGHT: Shared Group Cart & Per-Person Split */}
+                <div className="group-col">
+                  <div className="panel-head">
+                    <h3>Shared Cart ({groupData.items?.length || 0})</h3>
+                    {groupData.items?.length > 0 && (
+                      <button type="button" className="btn btn-ghost btn-xs" onClick={clearGroupCart}>Clear Group Cart</button>
+                    )}
+                  </div>
+
+                  <div className="group-cart-items">
+                    {!groupData.items?.length ? (
+                      <div className="empty-state">No items yet. Add a dish from the left or share the link with friends!</div>
+                    ) : (
+                      groupData.items.map((it, idx) => (
+                        <div key={idx} className="cart-row">
+                          <div>
+                            <strong>{it.quantity}× {it.dish_name}</strong>
+                            <div className="muted small">Added by <strong>{it.added_by}</strong> · {it.restaurant_name}</div>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <strong>₹{it.price * it.quantity}</strong>
+                            <button type="button" className="btn btn-ghost btn-xs" title="Remove item" onClick={() => removeGroupItem(idx)}>✕</button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {groupData.items?.length > 0 && (
+                    <div className="group-split-box">
+                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                        <strong>Split by Friend</strong>
+                        <strong>Total: ₹{groupTotal}</strong>
+                      </div>
+                      <div className="group-split-chips">
+                        {Object.entries(splitByPerson).map(([person, amt]) => (
+                          <span key={person} className="pill-badge">{person}: ₹{amt}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {groupData.items?.length > 0 && (
+                    <button type="button" className="btn btn-primary" onClick={importGroupToCart}>
+                      Import to My Cart &amp; Checkout (₹{groupTotal})
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* REPLACE CART CONFIRMATION MODAL */}
+      {pendingCartSwitch && (
         <div className="modal" role="dialog" aria-modal="true">
           <div className="modal-card card">
             <div className="panel-head">
-              <h2>Group Order ({groupData.group_id})</h2>
-              <button className="btn btn-ghost btn-xs" onClick={() => { setGroupData(null); setGroupOrderId(""); }}>✕</button>
+              <h2>Replace Current Cart?</h2>
+              <button className="btn btn-ghost btn-xs" onClick={() => setPendingCartSwitch(null)}>✕</button>
             </div>
-            <p className="muted small">City: {groupData.city} · Share link with friends:</p>
-            <div style={{ display: "flex", gap: 6, margin: "6px 0 10px" }}>
-              <input
-                type="text"
-                readOnly
-                value={`${window.location.origin}/?group=${groupData.group_id}`}
-                style={{ flex: 1, fontSize: 12, padding: "6px 8px", borderRadius: 8, border: "1px solid var(--glacier-200)" }}
-              />
-              <button
-                type="button"
-                className="btn btn-soft btn-xs"
-                onClick={() => {
-                  navigator.clipboard?.writeText(`${window.location.origin}/?group=${groupData.group_id}`);
-                  showToast("Group link copied!", "success");
-                }}
-              >
-                Copy
+            <p className="muted" style={{ margin: "12px 0" }}>
+              Your cart currently has items from <strong>{cart?.restaurant_name || "another restaurant"}</strong>.
+              Clear the existing cart to add {pendingCartSwitch.isGroupImport ? `the group order from ${pendingCartSwitch.restaurantName || "this restaurant"}` : "this dish"}?
+            </p>
+            <div className="checkout-actions">
+              <button type="button" className="btn btn-primary" onClick={confirmSwitchCartAndAdd}>
+                Clear Cart &amp; Add
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setPendingCartSwitch(null)}>
+                Keep Current Cart
               </button>
             </div>
-            <div style={{ margin: "12px 0", maxHeight: 180, overflowY: "auto" }}>
-              {!groupData.items?.length ? (
-                <div className="empty-state">No items added yet.</div>
-              ) : (
-                groupData.items.map((it, idx) => (
-                  <div key={idx} className="cart-row">
-                    <div><strong>{it.quantity}x {it.dish_name}</strong><div className="muted small">Added by {it.added_by} · {it.restaurant_name}</div></div>
-                    <strong>₹{it.price * it.quantity}</strong>
-                  </div>
-                ))
-              )}
-            </div>
-            <form
-              className="form-stack"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                try {
-                  const res = await fetch(`/api/group-orders/${encodeURIComponent(groupData.group_id)}/add`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ dish_id: groupDishId, quantity: 1, added_by: groupFriendName || "Friend" }),
-                  });
-                  const d = await res.json();
-                  if (!res.ok) throw new Error(d.detail || "Failed to add item");
-                  setGroupData(d);
-                  showToast("Added to group order!", "success");
-                } catch (err) {
-                  showToast(err.message, "error");
-                }
-              }}
-            >
-              <div className="form-row">
-                <label>Your Name <input type="text" value={groupFriendName} onChange={(e) => setGroupFriendName(e.target.value)} required /></label>
-                <label>
-                  Dish
-                  {groupDishes.length > 0 ? (
-                    <select value={groupDishId} onChange={(e) => setGroupDishId(e.target.value)}>
-                      {groupDishes.slice(0, 20).map((d) => (
-                        <option key={d.id} value={d.id}>{d.name} (₹{d.price})</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input type="text" value={groupDishId} onChange={(e) => setGroupDishId(e.target.value.toUpperCase())} placeholder="D0001" required />
-                  )}
-                </label>
-              </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>Add Dish to Group Cart</button>
-                {token && groupData.items?.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-soft"
-                    onClick={async () => {
-                      for (const it of groupData.items) {
-                        await addDishToCart(it.dish_id, it.quantity);
-                      }
-                      setGroupData(null);
-                      setView("cart");
-                    }}
-                  >
-                    Import to My Cart
-                  </button>
-                )}
-              </div>
-            </form>
           </div>
         </div>
       )}

@@ -224,13 +224,29 @@ async def api_order_stream(token: str = Query(...), db: AsyncSession = Depends(g
 
 
 # Bonus: Group Orders via shared link
+def _group_order_payload(grp: GroupOrder) -> dict:
+    items = grp.items or []
+    rest_id = items[0]["restaurant_id"] if items else None
+    rest_name = items[0]["restaurant_name"] if items else None
+    total = sum(int(it.get("price", 0)) * int(it.get("quantity", 1)) for it in items)
+    return {
+        "group_id": grp.id,
+        "share_url": f"/?group={grp.id}",
+        "city": grp.city,
+        "restaurant_id": rest_id,
+        "restaurant_name": rest_name,
+        "total": total,
+        "items": items,
+    }
+
+
 @router.post("/group-orders")
 async def create_group_order(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     code = f"grp_{secrets.token_hex(4)}"
     grp = GroupOrder(id=code, creator_user_id=user.id, city=user.city, items=[])
     db.add(grp)
     await db.commit()
-    return {"group_id": code, "share_url": f"/?group={code}", "city": grp.city, "items": []}
+    return _group_order_payload(grp)
 
 
 @router.get("/group-orders/{group_id}")
@@ -238,7 +254,46 @@ async def get_group_order(group_id: str, db: AsyncSession = Depends(get_db)):
     grp = (await db.execute(select(GroupOrder).where(GroupOrder.id == group_id))).scalar_one_or_none()
     if not grp:
         raise HTTPException(status_code=404, detail="Group order not found")
-    return {"group_id": grp.id, "city": grp.city, "items": grp.items or []}
+    return _group_order_payload(grp)
+
+
+@router.get("/group-orders/{group_id}/dishes")
+async def get_group_order_dishes(
+    group_id: str,
+    query: Optional[str] = None,
+    restaurant_id: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    grp = (await db.execute(select(GroupOrder).where(GroupOrder.id == group_id))).scalar_one_or_none()
+    if not grp:
+        raise HTTPException(status_code=404, detail="Group order not found")
+    stmt = (
+        select(Dish, Restaurant)
+        .join(Restaurant, Dish.restaurant_id == Restaurant.id)
+        .where(Restaurant.city == grp.city, Restaurant.is_open.is_(True), Dish.is_available.is_(True))
+    )
+    if restaurant_id:
+        stmt = stmt.where(Restaurant.id == restaurant_id)
+    rows = (await db.execute(stmt.limit(200))).all()
+    q = (query or "").strip().lower()
+    dishes = []
+    for dish, rest in rows:
+        if q and q not in dish.name.lower() and q not in rest.name.lower() and q not in rest.cuisine.lower():
+            continue
+        dishes.append({
+            "id": dish.id,
+            "name": dish.name,
+            "price": dish.price,
+            "veg_type": dish.veg_type,
+            "jain_friendly": dish.jain_friendly,
+            "spice_level": dish.spice_level,
+            "restaurant_id": rest.id,
+            "restaurant_name": rest.name,
+            "cuisine": rest.cuisine,
+        })
+        if len(dishes) >= 40:
+            break
+    return {"dishes": dishes}
 
 
 class GroupAddItem(BaseModel):
@@ -263,15 +318,52 @@ async def add_to_group_order(group_id: str, body: GroupAddItem, db: AsyncSession
     if not rest.is_open:
         raise HTTPException(status_code=400, detail="Restaurant is closed")
     items = list(grp.items or [])
-    items.append({
-        "added_by": body.added_by,
-        "dish_id": dish.id,
-        "dish_name": dish.name,
-        "restaurant_id": rest.id,
-        "restaurant_name": rest.name,
-        "price": dish.price,
-        "quantity": body.quantity,
-    })
+    if items and items[0]["restaurant_id"] != rest.id:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Group cart is locked to {items[0]['restaurant_name']}. Clear group cart first to switch restaurants.",
+        )
+    added_by = (body.added_by or "Friend").strip() or "Friend"
+    merged = False
+    for it in items:
+        if it["dish_id"] == dish.id and it["added_by"].lower() == added_by.lower():
+            it["quantity"] = min(10, int(it["quantity"]) + body.quantity)
+            merged = True
+            break
+    if not merged:
+        items.append({
+            "added_by": added_by,
+            "dish_id": dish.id,
+            "dish_name": dish.name,
+            "restaurant_id": rest.id,
+            "restaurant_name": rest.name,
+            "price": dish.price,
+            "quantity": body.quantity,
+        })
     grp.items = items
     await db.commit()
-    return {"group_id": grp.id, "city": grp.city, "items": grp.items}
+    return _group_order_payload(grp)
+
+
+@router.delete("/group-orders/{group_id}/items/{index}")
+async def remove_from_group_order(group_id: str, index: int, db: AsyncSession = Depends(get_db)):
+    grp = (await db.execute(select(GroupOrder).where(GroupOrder.id == group_id))).scalar_one_or_none()
+    if not grp:
+        raise HTTPException(status_code=404, detail="Group order not found")
+    items = list(grp.items or [])
+    if index < 0 or index >= len(items):
+        raise HTTPException(status_code=404, detail="Group item not found")
+    items.pop(index)
+    grp.items = items
+    await db.commit()
+    return _group_order_payload(grp)
+
+
+@router.delete("/group-orders/{group_id}/clear")
+async def clear_group_order(group_id: str, db: AsyncSession = Depends(get_db)):
+    grp = (await db.execute(select(GroupOrder).where(GroupOrder.id == group_id))).scalar_one_or_none()
+    if not grp:
+        raise HTTPException(status_code=404, detail="Group order not found")
+    grp.items = []
+    await db.commit()
+    return _group_order_payload(grp)
