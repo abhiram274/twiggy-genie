@@ -14,7 +14,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app.agent_routes import router as agent_router
 from app.auth import router as auth_router
 from app.commerce_routes import router as commerce_router
-from app.database import AsyncSessionLocal, init_db
+from app.database import AsyncSessionLocal, IS_SQLITE, ensure_db_ready, init_db
 from app.mcp_server import build_mcp_asgi_app, mcp_server
 from app.order_simulator import run_order_simulator
 from app.seed import seed_database
@@ -94,7 +94,8 @@ if STATIC_DIR.exists():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "twiggy-genie"}
+    await ensure_db_ready()
+    return {"status": "ok", "service": "twiggy-genie", "db_backend": "sqlite" if IS_SQLITE else "postgres"}
 
 
 @app.get("/")

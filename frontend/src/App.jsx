@@ -382,6 +382,8 @@ export default function App() {
         address: data.user.address,
       });
     }
+    setSignupForm({ name: "", email: "", password: "", city: "Bengaluru", diet: "veg", allergens: "", budget: 500, address: "12, MG Road" });
+    setAuthTab("login");
     setToken(data.token);
     setAuthModalOpen(false);
     showToast(msg, "success");
@@ -575,7 +577,14 @@ export default function App() {
             </button>
             <button
               className="btn btn-primary"
-              onClick={() => (user && !isGuest ? setView("profile") : setAuthModalOpen(true))}
+              onClick={() => {
+                if (user && !isGuest) {
+                  setView("profile");
+                } else {
+                  setAuthTab("login");
+                  setAuthModalOpen(true);
+                }
+              }}
             >
               {user && !isGuest ? `${user.name.split(" ")[0]} (${user.diet})` : "Sign In"}
             </button>
@@ -1202,7 +1211,7 @@ export default function App() {
                   )}
                 </div>
                 {isGuest ? (
-                  <button className="btn btn-primary" onClick={() => setAuthModalOpen(true)}>
+                  <button className="btn btn-primary" onClick={() => { setAuthTab("login"); setAuthModalOpen(true); }}>
                     Sign In / Create Account
                   </button>
                 ) : (
@@ -1216,6 +1225,8 @@ export default function App() {
                       setUser(null);
                       setCart(null);
                       setActiveOrder(null);
+                      setSignupForm({ name: "", email: "", password: "", city: "Bengaluru", diet: "veg", allergens: "", budget: 500, address: "12, MG Road" });
+                      setAuthTab("login");
                       setView("discover");
                     }}
                   >

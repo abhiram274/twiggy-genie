@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -7,12 +8,18 @@ _DEFAULT_DB = "/tmp/twiggy.db" if os.environ.get("VERCEL") else (ROOT_DIR / "twi
 
 
 def _normalize_db_url(raw: str) -> str:
+    if not raw:
+        return raw
     if raw.startswith("postgres://"):
         raw = "postgresql+asyncpg://" + raw[len("postgres://") :]
     elif raw.startswith("postgresql://") and "+asyncpg" not in raw:
         raw = "postgresql+asyncpg://" + raw[len("postgresql://") :]
-    if "postgresql+asyncpg://" in raw and "sslmode=" in raw:
-        raw = raw.replace("sslmode=require", "ssl=require").replace("&channel_binding=require", "").replace("?channel_binding=require", "")
+    if raw.startswith("postgresql+asyncpg://"):
+        parts = urlsplit(raw)
+        q = [(k, v) for k, v in parse_qsl(parts.query) if k not in {"channel_binding", "sslmode"}]
+        if any(k == "sslmode" for k, _ in parse_qsl(parts.query)):
+            q.append(("ssl", "require"))
+        raw = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(q), parts.fragment))
     return raw
 
 
