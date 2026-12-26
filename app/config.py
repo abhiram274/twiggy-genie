@@ -25,6 +25,8 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = f"sqlite+aiosqlite:///{_DEFAULT_DB}"
     POSTGRES_URL: str = ""
+    STORAGE_DATABASE_URL: str = ""
+    STORAGE_POSTGRES_URL: str = ""
     ORDER_STAGE_SECONDS: int = 6
     CONFIRMATION_TTL_SECONDS: int = 300
     HIGH_VALUE_THRESHOLD_INR: int = 2000
@@ -37,7 +39,8 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-if settings.POSTGRES_URL and settings.DATABASE_URL.startswith("sqlite"):
-    settings.DATABASE_URL = _normalize_db_url(settings.POSTGRES_URL)
+_pg = settings.POSTGRES_URL or settings.STORAGE_DATABASE_URL or settings.STORAGE_POSTGRES_URL
+if _pg and settings.DATABASE_URL.startswith("sqlite"):
+    settings.DATABASE_URL = _normalize_db_url(_pg)
 else:
     settings.DATABASE_URL = _normalize_db_url(settings.DATABASE_URL)
