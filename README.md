@@ -1,9 +1,9 @@
 # Twiggy Genie — AI Food Ordering over MCP
 
 **Live Deployment (AWS EC2 `ap-south-1`, HTTPS)**:
-- **Web App**: https://65.2.153.24.sslip.io
-- **MCP Endpoint (Streamable HTTP)**: `https://65.2.153.24.sslip.io/mcp`
-- **Test Token Endpoint**: `POST https://65.2.153.24.sslip.io/api/eval/token`
+- **Web App**: https://13.233.115.215.sslip.io
+- **MCP Endpoint (Streamable HTTP)**: `https://13.233.115.215.sslip.io/mcp`
+- **Test Token Endpoint**: `POST https://13.233.115.215.sslip.io/api/eval/token`
 
 ## What Is Twiggy Genie?
 **Twiggy Genie** is an AI-native food delivery platform built for the **India AI Open (2026)** challenge. It combines:
