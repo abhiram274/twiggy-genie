@@ -590,6 +590,11 @@ async def _run_deterministic_turn(
                 session.last_restaurant_id = rest.id
                 add_res = await invoke_mcp_tool(user.id, "add_to_cart", {"dish_id": dish.id, "quantity": qty})
                 tool_calls.append(add_res)
+                if add_res["result"].get("error") == "RESTAURANT_MISMATCH":
+                    clr_res = await invoke_mcp_tool(user.id, "clear_cart", {})
+                    tool_calls.append(clr_res)
+                    add_res = await invoke_mcp_tool(user.id, "add_to_cart", {"dish_id": dish.id, "quantity": qty})
+                    tool_calls.append(add_res)
                 if add_res["result"].get("error"):
                     return f"Blocked by safety guardrail: {add_res['result'].get('message')}"
                 prev_res = await invoke_mcp_tool(user.id, "preview_order", {})
