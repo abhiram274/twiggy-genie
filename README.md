@@ -1,5 +1,10 @@
 # Twiggy Genie — AI Food Ordering over MCP
 
+**Live Deployment (AWS EC2 `ap-south-1`, HTTPS)**:
+- **Web App**: https://65.2.153.24.sslip.io
+- **MCP Endpoint (Streamable HTTP)**: `https://65.2.153.24.sslip.io/mcp`
+- **Test Token Endpoint**: `POST https://65.2.153.24.sslip.io/api/eval/token`
+
 ## What Is Twiggy Genie?
 **Twiggy Genie** is an AI-native food delivery platform built for the **India AI Open (2026)** challenge. It combines:
 1. **Twiggy Commerce Backend** (`FastAPI` + `SQLAlchemy Async` + `SQLite`): 120 restaurants (`R001`–`R120`) across 6 Indian cities (Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune) and 3,000 dishes (`D0001`–`D3000`), with per-user authentication, Haversine ETA calculation, and a real-time background order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
