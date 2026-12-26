@@ -86,7 +86,7 @@ Use that token in **MCP Inspector**, **Cursor**, or **Claude Desktop**:
 - **URL**: `http://127.0.0.1:8000/mcp`
 - **Header**: `Authorization: Bearer <token>`
 
-See [MCP_INTEGRATION.md](file:///c:/Users/DELL/Downloads/AI-Open/MCP_INTEGRATION.md) for full tool schemas and examples.
+See [docs/MCP_INTEGRATION.md](docs/MCP_INTEGRATION.md) for full tool schemas and examples.
 
 ---
 
