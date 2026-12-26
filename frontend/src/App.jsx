@@ -120,7 +120,7 @@ export default function App() {
   const [messages, setMessages] = useState([
     {
       role: "assistant",
-      text: "Hi! I'm Twiggy Genie (powered by LangGraph & Gemini Flash-Lite over MCP). Ask me in English or Hinglish — I'll respect your diet, allergens, and budget, and always preview before ordering.",
+      text: "Hi! I'm Twiggy Genie. Tell me what you're craving in English or Hinglish — I'll check your diet, allergens, and budget, and always show a cart preview before ordering.",
       tools: [],
     },
   ]);

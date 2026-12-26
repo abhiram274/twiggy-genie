@@ -1,7 +1,9 @@
+import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+_DEFAULT_DB = "/tmp/twiggy.db" if os.environ.get("VERCEL") else (ROOT_DIR / "twiggy.db").as_posix()
 
 
 class Settings(BaseSettings):
@@ -11,7 +13,7 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7
 
-    DATABASE_URL: str = f"sqlite+aiosqlite:///{(ROOT_DIR / 'twiggy.db').as_posix()}"
+    DATABASE_URL: str = f"sqlite+aiosqlite:///{_DEFAULT_DB}"
     ORDER_STAGE_SECONDS: int = 6
     CONFIRMATION_TTL_SECONDS: int = 300
     HIGH_VALUE_THRESHOLD_INR: int = 2000
