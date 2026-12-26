@@ -8,9 +8,11 @@ _DEFAULT_DB = "/tmp/twiggy.db" if os.environ.get("VERCEL") else (ROOT_DIR / "twi
 
 def _normalize_db_url(raw: str) -> str:
     if raw.startswith("postgres://"):
-        return "postgresql+asyncpg://" + raw[len("postgres://") :]
-    if raw.startswith("postgresql://") and "+asyncpg" not in raw:
-        return "postgresql+asyncpg://" + raw[len("postgresql://") :]
+        raw = "postgresql+asyncpg://" + raw[len("postgres://") :]
+    elif raw.startswith("postgresql://") and "+asyncpg" not in raw:
+        raw = "postgresql+asyncpg://" + raw[len("postgresql://") :]
+    if "postgresql+asyncpg://" in raw and "sslmode=" in raw:
+        raw = raw.replace("sslmode=require", "ssl=require").replace("&channel_binding=require", "").replace("?channel_binding=require", "")
     return raw
 
 
