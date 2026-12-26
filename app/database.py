@@ -4,16 +4,18 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.config import settings
 
+IS_SQLITE = settings.DATABASE_URL.startswith("sqlite")
+
 engine = create_async_engine(settings.DATABASE_URL, echo=False, future=True)
 AsyncSessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
-
-@event.listens_for(engine.sync_engine, "connect")
-def _set_sqlite_pragmas(dbapi_conn, _connection_record):
-    cursor = dbapi_conn.cursor()
-    cursor.execute("PRAGMA foreign_keys=ON")
-    cursor.execute("PRAGMA busy_timeout=5000")
-    cursor.close()
+if IS_SQLITE:
+    @event.listens_for(engine.sync_engine, "connect")
+    def _set_sqlite_pragmas(dbapi_conn, _connection_record):
+        cursor = dbapi_conn.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.close()
 
 
 class Base(DeclarativeBase):
@@ -21,9 +23,9 @@ class Base(DeclarativeBase):
 
 
 async def _run_safe_migrations(conn) -> None:
-    """Idempotent schema-upgrade mechanism preserving existing SQLite data.
-    If an older pre-v1 schema used INTEGER restaurant IDs, upgrade catalog & dependent tables to String(32).
-    """
+    """Idempotent schema-upgrade mechanism preserving existing SQLite data."""
+    if not IS_SQLITE:
+        return
     res_rest = await conn.execute(text("PRAGMA table_info(restaurants)"))
     rest_cols = {row[1]: row[2].upper() for row in res_rest.fetchall()}
     if rest_cols and "INT" in rest_cols.get("id", ""):
@@ -47,13 +49,29 @@ async def _run_safe_migrations(conn) -> None:
     await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_order_confirmations_user_used ON order_confirmations (user_id, used)"))
 
 
+_DB_INITIALIZED = False
+
+
 async def init_db() -> None:
+    global _DB_INITIALIZED
     from app import models  # noqa: F401
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _run_safe_migrations(conn)
+    _DB_INITIALIZED = True
+
+
+async def ensure_db_ready() -> None:
+    """Lazy init + seed for serverless runtimes where ASGI lifespan may be skipped."""
+    if _DB_INITIALIZED:
+        return
+    await init_db()
+    from app.seed import seed_database
+    async with AsyncSessionLocal() as db:
+        await seed_database(db)
 
 
 async def get_db():
+    await ensure_db_ready()
     async with AsyncSessionLocal() as session:
         yield session

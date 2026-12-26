@@ -25,7 +25,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import commerce
 from app.auth import resolve_user_from_token
-from app.database import AsyncSessionLocal
+from app.database import AsyncSessionLocal, ensure_db_ready
 from app.guardrails import GuardrailViolation
 
 # Per-request authenticated user ID propagated from ASGI auth middleware to MCP tools
@@ -396,6 +396,7 @@ class BearerAuthMCPMiddleware:
 
         token = auth_header.split(" ", 1)[1].strip()
         try:
+            await ensure_db_ready()
             async with AsyncSessionLocal() as db:
                 user = await resolve_user_from_token(token, db)
         except HTTPException as exc:

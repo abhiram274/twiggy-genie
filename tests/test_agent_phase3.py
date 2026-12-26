@@ -145,3 +145,25 @@ def test_agent_high_value_and_streaming_trace_no_secret_leak(client: TestClient)
         assert '"type": "token"' in body
         assert '"type": "done"' in body
         assert tok not in body
+
+
+def test_agent_orders_existing_cart_and_stateless_yes(client: TestClient):
+    tok = _eval_token(client, diet="nonveg", city="Bengaluru", budget=2000)
+    h = {"Authorization": f"Bearer {tok}"}
+
+    # Add D0001 directly via UI/cart API
+    assert client.post("/api/cart/add", json={"dish_id": "D0001", "quantity": 1}, headers=h).status_code == 200
+
+    # Ask Genie to order existing cart items -> must NOT overwrite cart with Pav Bhaji
+    r1 = _chat(client, tok, "order those cart items", session_id="cart-keep")
+    assert r1["pending_confirmation_id"] is not None
+    assert r1["cart"]["items"][0]["dish_id"] == "D0001"
+
+    # Simulate serverless cold container (reset in-memory session) -> "yes" must still place order!
+    client.post("/api/chat/reset?session_id=cart-keep", headers=h)
+    r2 = _chat(client, tok, "yes", session_id="cart-keep")
+    assert r2["pending_confirmation_id"] is None
+    assert "placed" in r2["reply"].lower()
+    orders = client.get("/api/orders", headers=h).json()["orders"]
+    assert len(orders) == 1
+    assert orders[0]["items"][0]["dish_id"] == "D0001"

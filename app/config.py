@@ -6,6 +6,14 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 _DEFAULT_DB = "/tmp/twiggy.db" if os.environ.get("VERCEL") else (ROOT_DIR / "twiggy.db").as_posix()
 
 
+def _normalize_db_url(raw: str) -> str:
+    if raw.startswith("postgres://"):
+        return "postgresql+asyncpg://" + raw[len("postgres://") :]
+    if raw.startswith("postgresql://") and "+asyncpg" not in raw:
+        return "postgresql+asyncpg://" + raw[len("postgresql://") :]
+    return raw
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -26,3 +34,4 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+settings.DATABASE_URL = _normalize_db_url(settings.DATABASE_URL)
