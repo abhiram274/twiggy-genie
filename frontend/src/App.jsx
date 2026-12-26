@@ -107,6 +107,9 @@ export default function App() {
   const [groupFriendName, setGroupFriendName] = useState("Friend");
   const [groupDishId, setGroupDishId] = useState("D0001");
   const [groupDishes, setGroupDishes] = useState([]);
+  const [groupRestaurants, setGroupRestaurants] = useState([]);
+  const [groupSelectedRest, setGroupSelectedRest] = useState(null);
+  const [groupRestSearch, setGroupRestSearch] = useState("");
   const [groupSearch, setGroupSearch] = useState("");
   const [groupQty, setGroupQty] = useState(1);
   const [pendingCartSwitch, setPendingCartSwitch] = useState(null);
@@ -338,9 +341,33 @@ export default function App() {
 
   useEffect(() => {
     if (!groupData?.group_id) return;
+    if (groupData.restaurant_id && (!groupSelectedRest || groupSelectedRest.id !== groupData.restaurant_id)) {
+      setGroupSelectedRest({ id: groupData.restaurant_id, name: groupData.restaurant_name });
+    }
+  }, [groupData?.group_id, groupData?.restaurant_id, groupData?.restaurant_name]);
+
+  useEffect(() => {
+    if (!groupData?.group_id) return;
+    const params = new URLSearchParams();
+    if (groupRestSearch.trim()) params.set("query", groupRestSearch.trim());
+    fetch(`/api/group-orders/${encodeURIComponent(groupData.group_id)}/restaurants?${params.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (res?.restaurants) setGroupRestaurants(res.restaurants);
+      })
+      .catch(() => {});
+  }, [groupData?.group_id, groupRestSearch]);
+
+  useEffect(() => {
+    if (!groupData?.group_id) return;
+    const activeRestId = groupData.restaurant_id || groupSelectedRest?.id;
+    if (!activeRestId) {
+      setGroupDishes([]);
+      return;
+    }
     const params = new URLSearchParams();
     if (groupSearch.trim()) params.set("query", groupSearch.trim());
-    if (groupData.restaurant_id) params.set("restaurant_id", groupData.restaurant_id);
+    params.set("restaurant_id", activeRestId);
     fetch(`/api/group-orders/${encodeURIComponent(groupData.group_id)}/dishes?${params.toString()}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((res) => {
@@ -350,7 +377,7 @@ export default function App() {
         }
       })
       .catch(() => {});
-  }, [groupData?.group_id, groupData?.restaurant_id, groupSearch]);
+  }, [groupData?.group_id, groupData?.restaurant_id, groupSelectedRest?.id, groupSearch]);
 
   async function openOrCreateGroupOrder() {
     if (isGuest || !user) {
@@ -366,9 +393,11 @@ export default function App() {
       const grp = await apiFetch("/api/group-orders", token, { method: "POST" });
       setGroupOrderId(grp.group_id);
       setGroupData(grp);
+      setGroupSelectedRest(null);
+      setGroupRestSearch("");
       setGroupSearch("");
       setGroupQty(1);
-      showToast("Group order created! Share the link with friends.", "success");
+      showToast("Group order created! Pick a restaurant & share the link.", "success");
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -1409,7 +1438,9 @@ export default function App() {
             const d = await res.json();
             if (!res.ok) throw new Error(d.detail || "Failed to clear group cart");
             setGroupData(d);
-            showToast("Group cart cleared. You can pick any restaurant now.", "info");
+            setGroupSelectedRest(null);
+            setGroupSearch("");
+            showToast("Group cart cleared. Pick any restaurant now.", "info");
           } catch (err) {
             showToast(err.message, "error");
           }
@@ -1484,7 +1515,7 @@ export default function App() {
               </div>
 
               <div className="group-grid">
-                {/* LEFT: Browse & Add Dishes */}
+                {/* LEFT: Step 1 Pick Restaurant -> Step 2 Browse That Restaurant's Menu */}
                 <div className="group-col">
                   <div className="form-row">
                     <label className="small">
@@ -1506,37 +1537,107 @@ export default function App() {
                     </label>
                   </div>
 
-                  <input
-                    type="search"
-                    className="group-search-input"
-                    value={groupSearch}
-                    onChange={(e) => setGroupSearch(e.target.value)}
-                    placeholder={groupData.restaurant_name ? `Search menu in ${groupData.restaurant_name}...` : "Search dishes or restaurants..."}
-                  />
-
-                  <div className="group-dish-list">
-                    {!groupDishes.length ? (
-                      <div className="empty-state">No matching open dishes found.</div>
-                    ) : (
-                      groupDishes.map((d) => (
-                        <div key={d.id} className="group-dish-row">
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                              <strong>{d.name}</strong>
-                              <DietBadges vegType={d.veg_type} jain={d.jain_friendly} />
+                  {!(groupData.restaurant_id || groupSelectedRest?.id) ? (
+                    <>
+                      <div className="panel-head">
+                        <strong className="small">1. Choose a Restaurant in {groupData.city}</strong>
+                        <span className="muted small">{groupRestaurants.length} open</span>
+                      </div>
+                      <input
+                        type="search"
+                        className="group-search-input"
+                        value={groupRestSearch}
+                        onChange={(e) => setGroupRestSearch(e.target.value)}
+                        placeholder="Search restaurants or cuisines..."
+                      />
+                      <div className="group-dish-list">
+                        {!groupRestaurants.length ? (
+                          <div className="empty-state">No open restaurants found in {groupData.city}.</div>
+                        ) : (
+                          groupRestaurants.map((r) => (
+                            <div
+                              key={r.id}
+                              className="group-dish-row"
+                              style={{ cursor: "pointer" }}
+                              onClick={() => {
+                                setGroupSelectedRest(r);
+                                setGroupSearch("");
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <strong>{r.name}</strong>
+                                <div className="muted small">
+                                  {r.cuisine} · ★ {r.rating} · {"₹".repeat(r.price_band || 2)}
+                                </div>
+                              </div>
+                              <button type="button" className="btn btn-soft btn-xs">
+                                View Menu →
+                              </button>
                             </div>
-                            <div className="muted small">{d.restaurant_name} · {d.cuisine} · {d.spice_level}</div>
-                          </div>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                            <strong>₹{d.price}</strong>
-                            <button type="button" className="btn btn-primary btn-xs" onClick={() => addGroupDish(d.id)}>
-                              + Add
-                            </button>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="panel-head" style={{ background: "var(--glacier-100)", padding: "8px 10px", borderRadius: 10 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <strong className="small">{groupData.restaurant_name || groupSelectedRest?.name}</strong>
+                          <div className="muted small">
+                            {groupData.items?.length ? "Locked to this restaurant" : "Selected restaurant"}
                           </div>
                         </div>
-                      ))
-                    )}
-                  </div>
+                        {!groupData.items?.length ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            onClick={() => {
+                              setGroupSelectedRest(null);
+                              setGroupSearch("");
+                            }}
+                          >
+                            ← Change
+                          </button>
+                        ) : (
+                          <button type="button" className="btn btn-ghost btn-xs" onClick={clearGroupCart}>
+                            Switch (Clears Cart)
+                          </button>
+                        )}
+                      </div>
+
+                      <input
+                        type="search"
+                        className="group-search-input"
+                        value={groupSearch}
+                        onChange={(e) => setGroupSearch(e.target.value)}
+                        placeholder={`Search menu in ${groupData.restaurant_name || groupSelectedRest?.name}...`}
+                      />
+
+                      <div className="group-dish-list">
+                        {!groupDishes.length ? (
+                          <div className="empty-state">No matching dishes in this restaurant.</div>
+                        ) : (
+                          groupDishes.map((d) => (
+                            <div key={d.id} className="group-dish-row">
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                  <strong>{d.name}</strong>
+                                  <DietBadges vegType={d.veg_type} jain={d.jain_friendly} />
+                                </div>
+                                <div className="muted small">Spice {d.spice_level}/5</div>
+                              </div>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                                <strong>₹{d.price}</strong>
+                                <button type="button" className="btn btn-primary btn-xs" onClick={() => addGroupDish(d.id)}>
+                                  + Add
+                                </button>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* RIGHT: Shared Group Cart & Per-Person Split */}

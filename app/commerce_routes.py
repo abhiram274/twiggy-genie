@@ -257,6 +257,38 @@ async def get_group_order(group_id: str, db: AsyncSession = Depends(get_db)):
     return _group_order_payload(grp)
 
 
+@router.get("/group-orders/{group_id}/restaurants")
+async def get_group_order_restaurants(
+    group_id: str,
+    query: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    grp = (await db.execute(select(GroupOrder).where(GroupOrder.id == group_id))).scalar_one_or_none()
+    if not grp:
+        raise HTTPException(status_code=404, detail="Group order not found")
+    rows = (
+        await db.execute(
+            select(Restaurant)
+            .where(Restaurant.city == grp.city, Restaurant.is_open.is_(True))
+            .order_by(Restaurant.rating.desc())
+        )
+    ).scalars().all()
+    q = (query or "").strip().lower()
+    restaurants = []
+    for r in rows:
+        if q and q not in r.name.lower() and q not in r.cuisine.lower():
+            continue
+        restaurants.append({
+            "id": r.id,
+            "name": r.name,
+            "cuisine": r.cuisine,
+            "rating": r.rating,
+            "price_band": r.price_band,
+            "open_hours": r.open_hours,
+        })
+    return {"restaurants": restaurants}
+
+
 @router.get("/group-orders/{group_id}/dishes")
 async def get_group_order_dishes(
     group_id: str,
